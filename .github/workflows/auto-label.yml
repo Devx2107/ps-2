@@ -1,0 +1,200 @@
+name: Auto Label PR
+
+on:
+  pull_request:
+    types: [opened, edited, reopened]
+
+permissions:
+  pull-requests: write
+  issues: write
+
+jobs:
+  label:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Classify, label, check issue link, detect duplicates, assign author
+        uses: actions/github-script@v7
+        with:
+          script: |
+            function normalize(str) {
+              return str
+                .toLowerCase()
+                .replace(/^(fix|feat|feature|docs|chore|refactor|ci|security)[:\-]?\s*/i, "")
+                .replace(/[^a-z0-9\s]/g, "")
+                .trim();
+            }
+
+            const pr = context.payload.pull_request;
+            const title = pr.title.toLowerCase();
+            const body = (pr.body || "").toLowerCase();
+            const prNumber = pr.number;
+            const author = pr.user.login;
+            const additions = pr.additions || 0;
+            const deletions = pr.deletions || 0;
+            const totalChanges = additions + deletions;
+
+            // ---- STEP 1: skip if already labeled manually ----
+            const { data: existingLabels } = await github.rest.issues.listLabelsOnIssue({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: prNumber,
+            });
+            const existingNames = existingLabels.map(l => l.name);
+
+            if (existingNames.length > 0) {
+              console.log(`PR #${prNumber}: already has labels [${existingNames.join(", ")}] - skipping (manual work preserved)`);
+              return;
+            }
+
+            // ---- STEP 2: classify type, priority order: security > bug > refactor > docs > large-feature > feature ----
+            let typeLabel;
+            let pointsLabel;
+            let isSecurity = false;
+
+            const securityPattern = /security|vulnerab|bypass|escalation|xss|csrf|cors|injection|\bauth\b|payment|\.env|exploit|privilege/;
+            const bugPattern = /^fix|bugfix|\bbug\b/;
+            const refactorPattern = /^refactor|\brefactor\b/;
+            const docsPattern = /^docs|documentation|\breadme\b/;
+            const largeFeatureKeywords = /comprehensive|major|redesign|overhaul|complete rewrite|full.*implementation/;
+
+            if (securityPattern.test(title) || securityPattern.test(body)) {
+              typeLabel = "security";
+              pointsLabel = "points: pending"; // security is never auto-confirmed for points, needs maintainer review
+              isSecurity = true;
+            } else if (bugPattern.test(title)) {
+              typeLabel = "bug";
+              pointsLabel = "points: bugfix";        // +40
+            } else if (refactorPattern.test(title)) {
+              typeLabel = "refactor";
+              pointsLabel = "points: refactor";      // +30
+            } else if (docsPattern.test(title)) {
+              typeLabel = "documentation";
+              pointsLabel = "points: docs";          // +20
+            } else {
+              // default bucket is feature - decide normal vs large based on size or keywords
+              typeLabel = "feature";
+              const looksLarge = totalChanges > 300 || largeFeatureKeywords.test(title);
+              pointsLabel = looksLarge ? "points: large-feature" : "points: merged-pr"; // +100 or +50
+            }
+
+            const labelsToAdd = [typeLabel];
+
+            // ---- STEP 3: check if an issue is linked via closing keywords ----
+            const hasLinkedIssue = /(closes|fixes|resolves)\s+#\d+/i.test(pr.body || "");
+            if (!hasLinkedIssue) {
+              labelsToAdd.push("no-linked-issue");
+            }
+
+            // ---- STEP 4: check for missing/empty description ----
+            const bodyText = (pr.body || "").trim();
+            const hasNoDescription = bodyText.length < 15;
+            if (hasNoDescription) {
+              labelsToAdd.push("needs-description");
+              labelsToAdd.push("points: none"); // overrides normal points
+            }
+
+            // ---- STEP 5: duplicate detection against other open PRs ----
+            const { data: openPRs } = await github.rest.pulls.list({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              state: "open",
+              per_page: 100,
+            });
+
+            const normalizedTitle = normalize(pr.title);
+            let isDuplicate = false;
+            let duplicateOfNumber = null;
+            for (const other of openPRs) {
+              if (other.number === prNumber) continue;
+              const otherNormalized = normalize(other.title);
+              if (
+                otherNormalized.length > 0 &&
+                (otherNormalized === normalizedTitle ||
+                  (otherNormalized.length > 10 && normalizedTitle.includes(otherNormalized)) ||
+                  (normalizedTitle.length > 10 && otherNormalized.includes(normalizedTitle)))
+              ) {
+                isDuplicate = true;
+                duplicateOfNumber = other.number;
+                break;
+              }
+            }
+            if (isDuplicate) {
+              labelsToAdd.push("duplicate");
+              labelsToAdd.push("points: none"); // overrides normal points
+            }
+
+            // ---- STEP 6: only add the computed points label if NOT duplicate, NOT missing description ----
+            // (security's "points: pending" still gets added even if description/duplicate checks pass,
+            //  since security should never be marked with real points before maintainer review)
+            if (!isDuplicate && !hasNoDescription) {
+              labelsToAdd.push(pointsLabel);
+            }
+
+            // ---- STEP 7: apply labels ----
+            try {
+              await github.rest.issues.addLabels({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                issue_number: prNumber,
+                labels: labelsToAdd,
+              });
+              console.log(`PR #${prNumber}: added [${labelsToAdd.join(", ")}]`);
+            } catch (e) {
+              console.log(`PR #${prNumber}: ERROR adding labels - ${e.message}`);
+            }
+
+            // ---- STEP 8: comments ----
+            if (isSecurity) {
+              try {
+                await github.rest.issues.createComment({
+                  owner: context.repo.owner,
+                  repo: context.repo.repo,
+                  issue_number: prNumber,
+                  body: `🔒 This PR has been flagged as security-related. Flagging for maintainer review before merge — please do not merge without a maintainer's sign-off.`,
+                });
+              } catch (e) {
+                console.log(`PR #${prNumber}: ERROR posting security comment - ${e.message}`);
+              }
+            }
+
+            if (isDuplicate) {
+              try {
+                await github.rest.issues.createComment({
+                  owner: context.repo.owner,
+                  repo: context.repo.repo,
+                  issue_number: prNumber,
+                  body: `♻️ This looks like it might be a duplicate of #${duplicateOfNumber} (similar title). Flagging for a maintainer/PM to confirm before closing. If this is NOT a duplicate, please clarify how it differs!`,
+                });
+              } catch (e) {
+                console.log(`PR #${prNumber}: ERROR posting duplicate comment - ${e.message}`);
+              }
+            }
+
+            if (hasNoDescription) {
+              try {
+                await github.rest.issues.createComment({
+                  owner: context.repo.owner,
+                  repo: context.repo.repo,
+                  issue_number: prNumber,
+                  body: `📝 This PR doesn't have a description yet. Could you add a short summary of what this changes and why? That helps with review and makes sure it's tracked correctly.`,
+                });
+              } catch (e) {
+                console.log(`PR #${prNumber}: ERROR posting description comment - ${e.message}`);
+              }
+            }
+
+            // ---- STEP 9: assign the PR to its own author ----
+            const currentAssignees = pr.assignees.map(a => a.login);
+            if (!currentAssignees.includes(author)) {
+              try {
+                await github.rest.issues.addAssignees({
+                  owner: context.repo.owner,
+                  repo: context.repo.repo,
+                  issue_number: prNumber,
+                  assignees: [author],
+                });
+                console.log(`PR #${prNumber}: assigned to ${author}`);
+              } catch (e) {
+                console.log(`PR #${prNumber}: ERROR assigning - ${e.message}`);
+              }
+            }
