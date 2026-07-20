@@ -62,16 +62,27 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
       }
       return true
     },
-    jwt({token,user,trigger,session}) {
+    async jwt({token,user,trigger,session}) {
         if(user){
             token.id=user.id,
             token.name=user.name,
             token.email=user.email,
             token.role=user.role
         }
-  if(trigger=="update"){
-    token.role=session.role
-  }
+        if(trigger === "update"){
+          // Never accept role claims supplied through the client-callable update() API.
+          // Re-read the authoritative role from MongoDB instead.
+          try {
+            await connectDb()
+            const dbUser = await User.findById(token.id || token.sub).select("role name")
+            if (dbUser) {
+              token.role = dbUser.role
+              if (session?.name) token.name = session.name
+            }
+          } catch (error) {
+            console.error("Auth: failed to refresh session claims", error)
+          }
+        }
 
 
         return token
@@ -92,7 +103,7 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
   },
   session:{
     strategy:"jwt",
-    maxAge:10*24*60*60*1000
+    maxAge:10*24*60*60
   },
   secret:process.env.AUTH_SECRET
 })
