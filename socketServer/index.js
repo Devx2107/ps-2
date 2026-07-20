@@ -31,6 +31,23 @@ const ALLOWED_EVENTS = new Set([
   "ride-completed",
 ])
 
+const decodeBase64Url = (value) => Buffer.from(value, "base64url").toString("utf8")
+const verifySocketToken = (token) => {
+  if (typeof token !== "string") throw new Error("Missing socket token")
+  const [header, payload, signature] = token.split(".")
+  if (!header || !payload || !signature) throw new Error("Malformed socket token")
+  const expected = crypto.createHmac("sha256", process.env.SOCKET_AUTH_SECRET || "")
+    .update(`${header}.${payload}`).digest("base64url")
+  const actualBytes = Buffer.from(signature)
+  const expectedBytes = Buffer.from(expected)
+  if (actualBytes.length !== expectedBytes.length || !crypto.timingSafeEqual(actualBytes, expectedBytes)) throw new Error("Invalid token")
+  const claims = JSON.parse(decodeBase64Url(payload))
+  if (typeof claims.userId !== "string" || (claims.exp && claims.exp <= Math.floor(Date.now() / 1000))) throw new Error("Expired token")
+  if (!mongoose.Types.ObjectId.isValid(claims.userId)) throw new Error("Invalid user")
+  return claims.userId
+}
+if (!process.env.SOCKET_AUTH_SECRET) throw new Error("SOCKET_AUTH_SECRET must be set — refusing to start without it")
+
 const io=new Server(server,{
     cors:{
         origin:process.env.NEXT_BASE_URL
@@ -71,17 +88,14 @@ app.post("/emit", async (req, res) => {
   }
 });
 
-io.on("connection", (socket) => {
+const lastLocationUpdate = new Map()
+const MIN_UPDATE_INTERVAL_MS = 2000
 
-  socket.on("identity", async (userId) => {
+io.on("connection", async (socket) => {
 
-    socket.userId = userId
-
-    await User.findByIdAndUpdate(userId, {
-      socketId: socket.id,
-      isOnline: true
-    })
-
+  await User.findByIdAndUpdate(socket.userId, {
+    socketId: socket.id,
+    isOnline: true
   })
 
 // server.js — sab jagah ek hi format rakho
@@ -108,6 +122,12 @@ socket.on("chat-message", (msg) => {
   socket.on("update-location", async ({ latitude, longitude }) => {
 
     if (!socket.userId) return
+    const last = lastLocationUpdate.get(socket.id) || 0
+    if (Date.now() - last < MIN_UPDATE_INTERVAL_MS) return
+    if (typeof latitude !== "number" || typeof longitude !== "number" ||
+        !Number.isFinite(latitude) || !Number.isFinite(longitude) ||
+        latitude < -90 || latitude > 90 || longitude < -180 || longitude > 180) return
+    lastLocationUpdate.set(socket.id, Date.now())
 
     await User.findByIdAndUpdate(socket.userId, {
       location: {
@@ -122,6 +142,7 @@ socket.on("chat-message", (msg) => {
   socket.on("disconnect", async () => {
 
     if (!socket.userId) return
+    lastLocationUpdate.delete(socket.id)
 
     await User.findByIdAndUpdate(socket.userId, {
       isOnline: false,
@@ -139,4 +160,13 @@ socket.on("chat-message", (msg) => {
 
 server.listen(port,()=>{
     console.log("server started at",port)
+})
+
+io.use((socket, next) => {
+  try {
+    socket.userId = verifySocketToken(socket.handshake.auth?.token)
+    next()
+  } catch {
+    next(new Error("Unauthorized"))
+  }
 })
