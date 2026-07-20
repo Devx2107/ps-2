@@ -1,6 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
 import bcrypt from "bcryptjs";
-import mongoose from "mongoose";
 import User from "@/models/user.model";
 import connectDb from "@/lib/db";
 import { sendMail } from "@/lib/mailer";
@@ -56,7 +55,7 @@ export async function POST(req: NextRequest) {
     if (existingUser && !existingUser.isEmailVerified) {
       // Update OTP for unverified user
       existingUser.name = name;
-      existingUser.password = hashedPassword;
+      existingUser.pendingPasswordHash = hashedPassword;
       existingUser.otp = otp;
       existingUser.otpExpiresAt = otpExpiresAt;
 
@@ -65,7 +64,7 @@ export async function POST(req: NextRequest) {
       await User.create({
         name,
         email,
-        password: hashedPassword,
+        pendingPasswordHash: hashedPassword,
         role: "user",
         isEmailVerified: false,
         otp,
@@ -88,7 +87,7 @@ export async function POST(req: NextRequest) {
       },
       { status: 201 }
     );
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error("REGISTER ERROR:", error);
 
     return NextResponse.json(

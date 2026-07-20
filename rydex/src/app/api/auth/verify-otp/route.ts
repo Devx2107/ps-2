@@ -1,5 +1,4 @@
 import { NextRequest, NextResponse } from "next/server";
-import mongoose from "mongoose";
 import User from "@/models/user.model";
 import connectDb from "@/lib/db";
 
@@ -62,6 +61,10 @@ console.log(otp)
     /* ---------- VERIFY USER ---------- */
 
     user.isEmailVerified = true;
+    if (user.pendingPasswordHash) {
+      user.password = user.pendingPasswordHash;
+      user.pendingPasswordHash = undefined;
+    }
     user.otp = undefined;
     user.otpExpiresAt = undefined;
 

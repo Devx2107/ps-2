@@ -21,6 +21,7 @@ export interface IUser extends Document {
   name: string;
   email: string;
   password?: string;
+  pendingPasswordHash?: string;
   mobileNumber?: string;
 
   role: UserRole;
@@ -72,6 +73,9 @@ const UserSchema = new Schema<IUser>(
     password: {
       type: String,
     },
+
+    // Credentials submitted during registration become active only after OTP verification.
+    pendingPasswordHash: String,
 
     mobileNumber: {
       type: String,

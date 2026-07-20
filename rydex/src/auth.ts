@@ -24,6 +24,12 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
             if(!user){
                 throw new Error("user does not exist")
             }
+            if (!user.password) {
+                throw new Error("This account uses Google Sign-In. Please log in with Google.")
+            }
+            if (!user.isEmailVerified) {
+                throw new Error("Please verify your email before logging in")
+            }
             const isMatch=await bcrypt.compare(password,user.password)
             if(!isMatch){
                 throw new Error("incorrect password")
