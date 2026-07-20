@@ -22,3 +22,10 @@ export const getSocket = () => {
   }
   return socket
 }
+
+export const getBookingSocketToken = async (bookingId: string) => {
+  const response = await fetch(`/api/booking-token/${bookingId}`)
+  if (!response.ok) throw new Error("Unable to authorize booking socket")
+  const { token } = await response.json()
+  return token as string
+}

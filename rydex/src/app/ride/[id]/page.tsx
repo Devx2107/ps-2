@@ -7,7 +7,7 @@ import {
   IndianRupee, XCircle, AlertCircle,
   CheckCircle2
 } from "lucide-react";
-import { getSocket } from "@/lib/socket";
+import { getBookingSocketToken, getSocket } from "@/lib/socket";
 import { useParams, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
@@ -105,7 +105,10 @@ export default function RidePage() {
   useEffect(() => {
     if (!id || !booking) return;
     const socket = getSocket();
-    socket.emit("join-booking", id);
+    let cancelled = false;
+    getBookingSocketToken(id).then((token) => {
+      if (!cancelled) socket.emit("join-booking", { bookingId: id, token });
+    }).catch(() => setChatOpen(false));
     socket.on("driver-location", (data: any) => setDriverPos([data.latitude, data.longitude]));
     socket.on("booking-updated", (data: any) => {
       setBooking(prev => prev ? { ...prev, ...data } : null);
@@ -116,6 +119,7 @@ export default function RidePage() {
       setBooking(prev => prev ? { ...prev, driver: data.driver, driverMobileNumber: data.driverMobileNumber } : null);
     });
     return () => {
+      cancelled = true;
       socket.off("driver-location");
       socket.off("booking-updated");
       socket.off("driver-assigned");

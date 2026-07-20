@@ -8,7 +8,7 @@ import {
   MapPin, Navigation, MessageCircle,
   AlertCircle, XCircle
 } from "lucide-react";
-import { getSocket } from "@/lib/socket";
+import { getBookingSocketToken, getSocket } from "@/lib/socket";
 import { useEffect, useRef, useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { IUser } from "@/models/user.model";
@@ -161,9 +161,12 @@ export default function DriverRidePage() {
     if (!booking?._id) return;
     if (TERMINAL.includes(booking.status)) return;
     const socket = getSocket();
-    socket.emit("join-booking", booking._id);
+    let cancelled = false;
+    getBookingSocketToken(booking._id).then((token) => {
+      if (!cancelled) socket.emit("join-booking", { bookingId: booking._id, token });
+    }).catch(() => undefined);
     socket.on("driver-location", (d: any) => setDriverPos([d.latitude, d.longitude]));
-    return () => { socket.off("driver-location"); };
+    return () => { cancelled = true; socket.off("driver-location"); };
   }, [booking?._id, booking?.status]);
 
   /* ── OTP HANDLERS ── */
