@@ -3,6 +3,7 @@ import http from "http"
 import dotenv from "dotenv"
 import { Server } from "socket.io"
 import axios from "axios"
+import crypto from "crypto"
 
 dotenv.config()
 
@@ -14,6 +15,21 @@ const app=express()
 app.use(express.json())
 const server=http.createServer(app)
 const port=process.env.PORT || 5000
+const INTERNAL_EMIT_SECRET = process.env.INTERNAL_EMIT_SECRET
+if (!INTERNAL_EMIT_SECRET) {
+  throw new Error("INTERNAL_EMIT_SECRET must be set — refusing to start without it")
+}
+
+// Keep this bridge limited to events emitted by the application backend.
+// Unknown event names must never be accepted from an internal caller.
+const ALLOWED_EVENTS = new Set([
+  "new-booking",
+  "booking-updated",
+  "driver-location",
+  "chat-message",
+  "payment-confirmed",
+  "ride-completed",
+])
 
 const io=new Server(server,{
     cors:{
@@ -24,7 +40,22 @@ const io=new Server(server,{
 
 
 app.post("/emit", async (req, res) => {
+  const providedSecret = req.get("x-internal-secret")
+  const providedBytes = typeof providedSecret === "string" ? Buffer.from(providedSecret) : null
+  const expectedBytes = Buffer.from(INTERNAL_EMIT_SECRET)
+  const secretsMatch = providedBytes && providedBytes.length === expectedBytes.length &&
+    crypto.timingSafeEqual(providedBytes, expectedBytes)
+  if (!secretsMatch) {
+    return res.status(401).json({ success: false, error: "Unauthorized" })
+  }
+
   const { userId, event, data } = req.body;
+  if (typeof userId !== "string" || !mongoose.Types.ObjectId.isValid(userId)) {
+    return res.status(400).json({ success: false, error: "Invalid userId" })
+  }
+  if (typeof event !== "string" || !ALLOWED_EVENTS.has(event)) {
+    return res.status(400).json({ success: false, error: "Invalid event type" })
+  }
 
   try {
     const user = await User.findById(userId);
@@ -35,6 +66,7 @@ app.post("/emit", async (req, res) => {
 
     res.json({ success: true });
   } catch (error) {
+    console.error("Emit error:", error)
     res.status(500).json({ success: false });
   }
 });

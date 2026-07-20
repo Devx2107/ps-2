@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import connectDb from "@/lib/db";
 import Booking from "@/models/booking.model";
 import { auth } from "@/auth";
-import axios from "axios";
+import { emitSocketEvent } from "@/lib/socketServer";
 
 export async function POST(
   req: NextRequest,
@@ -27,24 +27,18 @@ const id=(await context.params).id
     },
     { new: true }
   );
-  await axios.post(
-  `${process.env.NEXT_PUBLIC_SOCKET_SERVER}/emit`,
-  {
-    userId: booking.user,
-    event: "booking-updated",
-    data: {
-      bookingId: booking._id,
-      status: "rejected",
-    },
-  }
-);
-
   if (!booking) {
     return NextResponse.json(
       { message: "Ride already processed or invalid" },
       { status: 400 }
     );
   }
+
+  await emitSocketEvent({
+    userId: booking.user.toString(),
+    event: "booking-updated",
+    data: { bookingId: booking._id, status: "rejected" },
+  });
 
   return NextResponse.json({ success: true });
 }
