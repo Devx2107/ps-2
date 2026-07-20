@@ -2,6 +2,7 @@ import express from "express"
 import http from "http"
 import dotenv from "dotenv"
 import { Server } from "socket.io"
+import rateLimit from "express-rate-limit"
 import axios from "axios"
 
 dotenv.config()
@@ -12,6 +13,12 @@ import User from "./models/user.models.js"
 await mongoose.connect(process.env.MONGODB_URL)
 const app=express()
 app.use(express.json())
+const emitLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  limit: 30,
+  standardHeaders: "draft-7",
+  legacyHeaders: false,
+})
 const server=http.createServer(app)
 const port=process.env.PORT || 5000
 
@@ -23,7 +30,7 @@ const io=new Server(server,{
 
 
 
-app.post("/emit", async (req, res) => {
+app.post("/emit", emitLimiter, async (req, res) => {
   const { userId, event, data } = req.body;
 
   try {

@@ -2,10 +2,15 @@ import { NextResponse } from "next/server"
 import razorpay from "@/lib/razorpay"
 import connectDb from "@/lib/db"
 import Booking from "@/models/booking.model"
+import { clientAddress, rateLimit } from "@/lib/rateLimit"
 
 
 
 export async function POST(req: Request) {
+
+  if (!rateLimit(`payment-create:${clientAddress(req)}`, 10, 60 * 1000)) {
+    return NextResponse.json({ message: "Too many payment requests. Try again later." }, { status: 429 });
+  }
 
   await connectDb()
 

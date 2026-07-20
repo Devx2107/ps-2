@@ -4,12 +4,16 @@ import mongoose from "mongoose";
 import User from "@/models/user.model";
 import connectDb from "@/lib/db";
 import { sendMail } from "@/lib/mailer";
+import { clientAddress, rateLimit } from "@/lib/rateLimit";
 ; // 👈 DB connection helper
 
 /* ---------------- POST: REGISTER ---------------- */
 
 export async function POST(req: NextRequest) {
   try {
+    if (!rateLimit(`register:${clientAddress(req)}`, 5, 10 * 60 * 1000)) {
+      return NextResponse.json({ message: "Too many registration attempts. Try again later." }, { status: 429 });
+    }
     await connectDb();
 
     const body = await req.json();

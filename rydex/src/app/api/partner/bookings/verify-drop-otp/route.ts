@@ -1,8 +1,13 @@
 import { NextResponse } from "next/server";
 import connectDB from "@/lib/db";
 import Booking from "@/models/booking.model";
+import { clientAddress, rateLimit } from "@/lib/rateLimit";
 
 export async function POST(req: Request) {
+
+  if (!rateLimit(`verify-drop-otp:${clientAddress(req)}`, 5, 10 * 60 * 1000)) {
+    return NextResponse.json({ message: "Too many OTP attempts. Try again later." }, { status: 429 });
+  }
 
   await connectDB();
 

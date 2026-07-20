@@ -2,15 +2,20 @@ import { NextRequest, NextResponse } from "next/server";
 import mongoose from "mongoose";
 import User from "@/models/user.model";
 import connectDb from "@/lib/db";
+import { clientAddress, rateLimit } from "@/lib/rateLimit";
 
 /* ---------------- POST: VERIFY OTP ---------------- */
 
 export async function POST(req: NextRequest) {
   try {
+    const address = clientAddress(req);
     await connectDb();
 
     const body = await req.json();
     const { email, otp } = body;
+    if (!rateLimit(`verify-otp:${String(email).toLowerCase()}:${address}`, 5, 10 * 60 * 1000)) {
+      return NextResponse.json({ message: "Too many OTP attempts. Try again later." }, { status: 429 });
+    }
 console.log(otp)
     /* ---------- VALIDATION ---------- */
 

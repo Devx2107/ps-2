@@ -2,9 +2,14 @@ import { NextResponse } from "next/server";
 import connectDB from "@/lib/db";
 import Booking from "@/models/booking.model";
 import { sendMail } from "@/lib/mailer";
+import { clientAddress, rateLimit } from "@/lib/rateLimit";
 
 
 export async function POST(req: Request) {
+
+  if (!rateLimit(`send-pickup-otp:${clientAddress(req)}`, 3, 10 * 60 * 1000)) {
+    return NextResponse.json({ message: "Too many OTP requests. Try again later." }, { status: 429 });
+  }
 
   await connectDB();
 
