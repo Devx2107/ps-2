@@ -1,20 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
 import connectDb from "@/lib/db";
-import Booking from "@/models/booking.model";
+import { authorizeBooking } from "@/lib/bookingAuth";
 
-export async function POST(
-  req: NextRequest,
-  { params }: { params: { id: string } }
-) {
+export async function POST(_req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   await connectDb();
-
-  const booking = await Booking.findById(params.id);
-  if (!booking)
-    return NextResponse.json({ message: "Not found" }, { status: 404 });
-
-booking.status = "arriving";
-
+  const { booking, error } = await authorizeBooking((await params).id, "driver");
+  if (error) return error;
+  booking.status = "arriving";
   await booking.save();
-
   return NextResponse.json({ success: true });
 }

@@ -1,17 +1,10 @@
 import { NextResponse } from "next/server";
 import connectDb from "@/lib/db";
-import Booking from "@/models/booking.model";
+import { authorizeBooking } from "@/lib/bookingAuth";
 
-export async function GET(
-  req: Request,
-  context: { params:Promise< { id: string }> }
-) {
+export async function GET(_req: Request, { params }: { params: Promise<{ id: string }> }) {
   await connectDb();
-const id=(await context.params).id
-  const booking = await Booking.findById(id);
-
-  if (!booking)
-    return NextResponse.json({ status: "expired" });
-
+  const { booking, error } = await authorizeBooking((await params).id, "either");
+  if (error) return error;
   return NextResponse.json({ status: booking.status });
 }
