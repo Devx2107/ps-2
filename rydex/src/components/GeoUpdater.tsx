@@ -14,7 +14,7 @@ function GeoUpdater({ userId }: { userId: string | undefined }) {
     socketRef.current = getSocket();
 
     // ✅ Emit identity only once
-    socketRef.current.emit("identity", userId);
+    // The socket server derives identity from the authenticated handshake token.
        
     const watcher = navigator.geolocation.watchPosition(
       (pos) => {
@@ -25,8 +25,7 @@ function GeoUpdater({ userId }: { userId: string | undefined }) {
 
         lastSentRef.current = now;
 
-        socketRef.current.emit("update-location", {
-          userId,
+        socketRef.current?.emit("update-location", {
           latitude: pos.coords.latitude,
           longitude: pos.coords.longitude,
         });

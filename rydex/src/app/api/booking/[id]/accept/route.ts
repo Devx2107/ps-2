@@ -1,6 +1,6 @@
 import connectDb from "@/lib/db";
 import Booking from "@/models/booking.model";
-import axios from "axios";
+import { emitSocketEvent } from "@/lib/socketServer";
 import { NextResponse } from "next/server";
 
 
@@ -20,17 +20,11 @@ export async function POST(
 
   await booking.save();
 
-  await axios.post(
-  `${process.env.NEXT_PUBLIC_SOCKET_SERVER}/emit`,
-  {
-    userId: booking.user,
+  await emitSocketEvent({
+    userId: booking.user.toString(),
     event: "booking-updated",
-    data: {
-      bookingId: booking._id,
-      status: "awaiting_payment",
-    },
-  }
-);
+    data: { bookingId: booking._id, status: "awaiting_payment" },
+  });
 
   return NextResponse.json({ success: true });
 }
