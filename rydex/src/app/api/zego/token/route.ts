@@ -1,5 +1,7 @@
 import { NextResponse } from "next/server";
 import { auth } from "@/auth";
+import connectDB from "@/lib/db";
+import User from "@/models/user.model";
 import crypto from "crypto";
 
 function generateToken04(
@@ -49,10 +51,7 @@ export async function POST(req: Request) {
     );
   }
 
-  const { roomId } = await req.json();
-
-  const appID = Number(process.env.ZEGO_APP_ID);
-  const serverSecret = process.env.ZEGO_SERVER_SECRET!;
+  const { roomId } = await req.json().catch(() => ({}));
 
   if (!roomId) {
     return NextResponse.json(
@@ -61,11 +60,30 @@ export async function POST(req: Request) {
     );
   }
 
+  await connectDB();
+  const vendor = await User.findOne({ videoKycRoomId: roomId, role: "vendor" }).select("_id").lean();
+  if (!vendor) {
+    return NextResponse.json({ message: "Invalid or expired room" }, { status: 404 });
+  }
+
+  const isVendor = vendor._id.toString() === session.user.id;
+  const isAdmin = session.user.role === "admin";
+  if (!isVendor && !isAdmin) {
+    return NextResponse.json({ message: "Forbidden" }, { status: 403 });
+  }
+
+  const appID = Number(process.env.ZEGO_APP_ID);
+  const serverSecret = process.env.ZEGO_SERVER_SECRET;
+  if (!Number.isInteger(appID) || !serverSecret) {
+    return NextResponse.json({ message: "Video service is not configured" }, { status: 500 });
+  }
+
   const token = generateToken04(
     appID,
     session.user.id,
     serverSecret,
-    3600
+    3600,
+    roomId
   );
 
   return NextResponse.json({
