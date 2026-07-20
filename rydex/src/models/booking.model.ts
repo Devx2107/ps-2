@@ -38,6 +38,8 @@ export interface IBooking extends Document {
 
   status: BookingStatus;
   paymentStatus: PaymentStatus;
+  razorpayOrderId?: string;
+  razorpayPaymentId?: string;
 
   paymentDeadline?: Date;
 
@@ -109,6 +111,9 @@ partnerAmount: {
       type: String,
       default: "pending",
     },
+
+    razorpayOrderId: String,
+    razorpayPaymentId: String,
 
     paymentDeadline: Date,
 

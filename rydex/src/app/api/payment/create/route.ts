@@ -14,7 +14,7 @@ export async function POST(req: Request) {
   const booking = await Booking.findById(bookingId)
 
   if (!booking) {
-    return NextResponse.json({ error: "Booking not found" })
+    return NextResponse.json({ error: "Booking not found" }, { status: 404 })
   }
 
   const order = await razorpay.orders.create({
@@ -24,6 +24,7 @@ export async function POST(req: Request) {
   })
 
   booking.status = "awaiting_payment"
+  booking.razorpayOrderId = order.id
   await booking.save()
 
   return NextResponse.json({
