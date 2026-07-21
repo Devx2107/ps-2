@@ -2,6 +2,7 @@ import express from "express"
 import http from "http"
 import dotenv from "dotenv"
 import { Server } from "socket.io"
+<<<<<<< HEAD
 import crypto from "crypto"
 import mongoose from "mongoose"
 import User from "./models/user.models.js"
@@ -16,10 +17,20 @@ if (!INTERNAL_EMIT_SECRET || !SOCKET_AUTH_SECRET) {
 
 await mongoose.connect(process.env.MONGODB_URL)
 const app = express()
+=======
+
+dotenv.config()
+
+import mongoose from "mongoose"
+import User from "./models/user.models.js"
+
+const app=express()
+>>>>>>> 9725db5 (fix: handle MongoDB errors and add health endpoint)
 app.use(express.json())
 const server = http.createServer(app)
 const port = process.env.PORT || 5000
 
+<<<<<<< HEAD
 const ALLOWED_EVENTS = new Set([
   "new-booking", "booking-updated", "driver-location", "chat-message",
   "payment-confirmed", "ride-completed",
@@ -50,6 +61,20 @@ io.use((socket, next) => {
   } catch {
     next(new Error("Unauthorized"))
   }
+=======
+app.get("/health", (_req, res) => {
+  const databaseReady = mongoose.connection.readyState === 1
+  res.status(databaseReady ? 200 : 503).json({
+    status: databaseReady ? "ok" : "degraded",
+    database: databaseReady ? "connected" : "disconnected",
+  })
+})
+
+const io=new Server(server,{
+    cors:{
+        origin:process.env.NEXT_BASE_URL
+    }
+>>>>>>> 9725db5 (fix: handle MongoDB errors and add health endpoint)
 })
 
 app.post("/emit", async (req, res) => {
@@ -109,6 +134,7 @@ io.on("connection", async (socket) => {
     io.to(`booking-${message.rideId}`).emit("chat-message", { ...message, senderId: socket.userId })
   })
 
+<<<<<<< HEAD
   socket.on("update-location", async ({ latitude, longitude }) => {
     if (!socket.userId) return
     const last = lastLocationUpdate.get(socket.id) || 0
@@ -128,3 +154,26 @@ io.on("connection", async (socket) => {
 })
 
 server.listen(port, () => console.log("server started at", port))
+=======
+async function startServer() {
+  if (!process.env.MONGODB_URL) {
+    throw new Error("MONGODB_URL is not configured")
+  }
+
+  await mongoose.connect(process.env.MONGODB_URL)
+  console.log("MongoDB connected")
+
+  server.listen(port,()=>{
+    console.log("server started at",port)
+  })
+}
+
+mongoose.connection.on("error", (error) => {
+  console.error("MongoDB connection error:", error)
+})
+
+startServer().catch((error) => {
+  console.error("Unable to start socket server:", error)
+  process.exitCode = 1
+})
+>>>>>>> 9725db5 (fix: handle MongoDB errors and add health endpoint)
