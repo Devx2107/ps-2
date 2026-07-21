@@ -8,6 +8,8 @@ const PUBLIC_ROUTES = ["/"];
 const PUBLIC_API_ROUTES = ["/api/auth"];
 
 const VENDOR_ONBOARDING_START = "/partner/onboard/vehicle";
+const ADMIN_API_PREFIX = "/api/admin";
+const PARTNER_API_PREFIX = "/api/partner";
 
 /* ================= MIDDLEWARE ================= */
 
@@ -34,12 +36,26 @@ export async function proxy(req: NextRequest) {
 
   /* ---------- AUTH CHECK ---------- */
   const session = await auth();
+  const isApiRequest = pathname.startsWith("/api");
 
   if (!session) {
+    if (isApiRequest) {
+      return NextResponse.json({ message: "Unauthorized" }, { status: 401 });
+    }
+
     return NextResponse.redirect(new URL("/", req.url));
   }
 
   const role = session.user?.role;
+
+  /* ---------- API ROLE CHECKS ---------- */
+  if (pathname.startsWith(ADMIN_API_PREFIX) && role !== "admin") {
+    return NextResponse.json({ message: "Forbidden" }, { status: 403 });
+  }
+
+  if (pathname.startsWith(PARTNER_API_PREFIX) && role !== "vendor") {
+    return NextResponse.json({ message: "Forbidden" }, { status: 403 });
+  }
 
   /* ================= ROLE BASED ================= */
 
@@ -64,15 +80,6 @@ export async function proxy(req: NextRequest) {
   }
 
   /* ---------- API (protected) ---------- */
-  if (pathname.startsWith("/api")) {
-    if (!session) {
-      return NextResponse.json(
-        { message: "Unauthorized" },
-        { status: 401 }
-      );
-    }
-  }
-
   return NextResponse.next();
 }
 
